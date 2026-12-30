@@ -28,7 +28,7 @@ describe("app-settings-loader and webpack integration", () => {
     /**
      * @param {string} entry entry file name
      * @param {RegExp} settingsFilePattern
-     * @param {string} env environment name
+     * @param {string | string[]} env environment name(s)
      */
     function createWebpackConfig(entry, settingsFilePattern, env) {
         return {
@@ -56,6 +56,24 @@ describe("app-settings-loader and webpack integration", () => {
                 (err, stats) => {
                     try {
                         assertBuild(err, stats, "app-settings.json", { debug: false, apiKey: "123-456", cacheDuration: 5000 });
+                        resolve();
+                    } catch (err) { reject(err); }
+                });
+        }));
+    }
+
+    for (const { env, expected } of [
+        { env: ["production", "brand"], expected: { debug: false, apiKey: "brand", cacheDuration: 100 } },
+        { env: ["brand", "production"], expected: { debug: false, apiKey: "123-456", cacheDuration: 100 } },
+        { env: ["production", "nonexistent", "brand"], expected: { debug: false, apiKey: "brand", cacheDuration: 100 } },
+        { env: [], expected: { debug: true, apiKey: "test", cacheDuration: 5000 } },
+    ]) {
+        it(`merges the environment files in the given order - for ${JSON.stringify(env)}`, () => new Promise((resolve, reject) => {
+            webpack(
+                createWebpackConfig(path.resolve(__dirname, "./resources/es6.ts"), /app-settings\.json$/i, env),
+                (err, stats) => {
+                    try {
+                        assertBuild(err, stats, "app-settings.json", expected);
                         resolve();
                     } catch (err) { reject(err); }
                 });
