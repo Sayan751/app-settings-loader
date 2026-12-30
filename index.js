@@ -16,46 +16,35 @@ function parseFileContent(content, filePath) {
 }
 
 /**
- * Merges source with envOverride.
- * @param {(err: Error| null, content?: string) => void} source content
- * @param {string} source content
- * @param {string} sourcePath path to the source configuration file
- * @param {string|undefined|null} envOverride content
- * @param {string|undefined|null} envOverridePath path to the environment-specific configuration file
+ * Loads the environment-specific configuration.
+ * @param {import('webpack').LoaderContext<unknown>} loaderContext
+ * @param {string} envFile path to the environment-specific configuration file
+ * @returns {Promise<object>} the configuration, which is empty if the file does not exist
  */
-function merge(callback, source, sourcePath, envOverride, envOverridePath) {
+async function loadEnvConfig(loaderContext, envFile) {
     try {
-        const sourceConfig = parseFileContent(source, sourcePath);
-        const envConfig = envOverridePath != null ? parseFileContent(envOverride, envOverridePath) : {};
-        callback(null, JSON.stringify(sealedMerge(sourceConfig, envConfig)));
+        await fs.promises.access(envFile, fs.constants.R_OK);
     } catch (e) {
-        callback(e);
+        return {};
     }
+
+    loaderContext.addDependency(envFile);
+    return parseFileContent(await fs.promises.readFile(envFile), envFile);
 }
 
 
-module.exports = function (source) {
-    const callback = this.async();
-
+module.exports = async function (source) {
     const options = Object.assign(defaultOptions, this.getOptions());
     validate(schema, options, loaderName);    
 
     const ext = path.extname(this.resourcePath);
-    const envFile = path.join(path.dirname(this.resourcePath), `${path.basename(this.resourcePath, ext)}.${options.env}${ext}`);
-    fs.access(envFile, fs.constants.R_OK, (err) => {
-        if (err) {
-            merge(callback, source, this.sourcePath);
-            return;
-        }
+    const envFiles = [].concat(options.env)
+        .map((env) => path.join(path.dirname(this.resourcePath), `${path.basename(this.resourcePath, ext)}.${env}${ext}`));
 
-        this.addDependency(envFile);
-        fs.readFile(envFile, (err, content) => {
-            if (err) {
-                callback(err);
-                return;
-            }
+    let config = parseFileContent(source, this.resourcePath);
+    for (const envFile of envFiles) {
+        config = sealedMerge(config, await loadEnvConfig(this, envFile));
+    }
 
-            merge(callback, source, this.sourcePath, content, envFile);
-        });
-    });
+    return JSON.stringify(config);
 };
